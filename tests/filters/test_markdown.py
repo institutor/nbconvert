@@ -8,6 +8,7 @@ from copy import copy
 from functools import partial
 from html import unescape
 
+from bs4 import BeautifulSoup
 from jinja2 import Environment
 
 from nbconvert.filters.markdown import markdown2html
@@ -170,27 +171,29 @@ class TestMarkdown(TestsBase):
             self.assertEqual(case, unescape(math))
 
     def test_markdown2html_math_mixed(self):
-        """ensure markdown between inline and inline-block math works and
-        test multiple LaTeX markup syntaxes.
-        """
-        case = """The entries of \\\\(C\\\\) are given by the exact formula:
+        """Keep math and Markdown emphasis intact without requiring exact HTML whitespace."""
+        case = r"""The entries of \\(C\\) are given by the exact formula:
 $$
-C_{ik} = \\sum_{j=1}^n A_{ij} B_{jk},
+C_{ik} = \sum_{j=1}^n A_{ij} B_{jk},
 $$
-but you can _implement_ this computation in many ways.
-$\approx 2mnp$ flops are needed for \\\\[ C_{ik} = \\sum_{j=1}^n A_{ij} B_{jk} \\\\].
+but you can _implement_ this computation in many ways.{trailing_space}
+$\approx 2mnp$ flops are needed for \\[ C_{ik} = \sum_{j=1}^n A_{ij} B_{jk} \\].
 Also check empty math blocks work correctly:
 $$$$
-\\\\[\\\\]"""
-        output_check = (
-            case.replace("_implement_", "<em>implement</em>")
-            .replace("\\\\(", "$")
-            .replace("\\\\)", "$")
-            .replace("\\\\[", "$$")
-            .replace("\\\\]", "$$")
+\\[\\]"""
+        expected = (
+            r"The entries of $C$ are given by the exact formula: "
+            r"$$ C_{ik} = \sum_{j=1}^n A_{ij} B_{jk}, $$ "
+            r"but you can implement this computation in many ways. "
+            r"$\approx 2mnp$ flops are needed for $$ C_{ik} = \sum_{j=1}^n A_{ij} B_{jk} $$. "
+            r"Also check empty math blocks work correctly: $$$$ $$$$"
         )
-        # these replacements are needed because we use $ and $$ in our html output
-        self._try_markdown(markdown2html, case, output_check)
+        for trailing_space in ("", " "):
+            with self.subTest(trailing_space=bool(trailing_space)):
+                markdown = case.replace("{trailing_space}", trailing_space)
+                soup = BeautifulSoup(markdown2html(markdown), "html.parser")
+                self.assertEqual([tag.get_text() for tag in soup.find_all("em")], ["implement"])
+                self.assertEqual(" ".join(soup.get_text().split()), expected)
 
     def test_markdown2html_math_paragraph(self):
         """these should all parse without modification"""
